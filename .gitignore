@@ -1,0 +1,30 @@
+# Data: public LANL dataset and derived files (~10 GB). Download instructions in README.md
+data/
+*.parquet
+*.gz
+*.csv
+
+# Jupyter
+.ipynb_checkpoints/
+.tmp/
+
+# Python
+__pycache__/
+*.py[cod]
+.venv/
+venv/
+env/
+
+# Environment and secrets
+.env
+*.env
+
+# OS and editors
+.DS_Store
+Thumbs.db
+desktop.ini
+.vscode/
+.idea/
+
+# Personal notes (not published)
+notas_proyecto.md
