@@ -1,0 +1,6 @@
+pandas
+pyarrow
+duckdb
+scikit-learn
+joblib
+pytest
