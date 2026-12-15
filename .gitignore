@@ -33,3 +33,4 @@ notas_proyecto.md
 models/
 !samples/*.csv.gz
 !samples/*.csv.gz
+guia_despliegue.md

@@ -1,0 +1,8 @@
+# Send Docker only what the image needs (everything else is ignored)
+*
+!requirements-api.txt
+!intrusos
+!api
+!models
+!data/store
+**/__pycache__
