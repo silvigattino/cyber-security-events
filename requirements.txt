@@ -4,3 +4,7 @@ duckdb
 scikit-learn
 joblib
 pytest
+fastapi
+uvicorn
+python-multipart
+httpx
