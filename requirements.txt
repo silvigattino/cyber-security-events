@@ -8,3 +8,5 @@ fastapi
 uvicorn
 python-multipart
 httpx
+pyodbc
+python-dotenv
