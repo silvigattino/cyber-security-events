@@ -17,7 +17,8 @@ Unsupervised anomaly detection on **384 million real user authentication events*
 6. [Results](#results)
 7. [Conclusions](#conclusions)
 8. [Limitations and future work](#limitations-and-future-work)
-9. [How to reproduce](#how-to-reproduce)
+9. [Production system](#production-system)
+10. [How to reproduce](#how-to-reproduce)
 
 ---
 
@@ -73,6 +74,14 @@ Everything runs on a CPU laptop: the slowest neural model (LSTM autoencoder) tra
 ├── 01_exploration.ipynb       # full pipeline: EDA, features, models, evaluation
 ├── images/                    # figures used in this README
 ├── README.md
+├── intrusos/                  # production package (features, models, SQL access)
+├── scripts/                   # train, replay (feeder), worker, notify, drift, migration
+├── api/                       # FastAPI scoring service (Dockerfile)
+├── dashboard/                 # Streamlit dashboard
+├── sql/                       # SQL Server scripts 01-07
+├── tests/                     # pytest for ingestion and the API
+├── samples/                   # small raw-event sample of day 9
+├── Dockerfile, Dockerfile.worker, docker-compose.yml, .env.example
 └── data/                      # not versioned (see .gitignore)
     ├── auth.txt.gz            # download from LANL
     ├── redteam.txt.gz         # download from LANL
@@ -209,6 +218,67 @@ Source-day Isolation Forest: Average Precision **0.149** (~4x the best user-day 
 - Score each user → server pair or each logon individually (in this project that information was only used to build user-day and computer-day features).
 - Add other LANL sources (process and network flow logs) to catch single-user lateral movement.
 - Tune hyperparameters with a clean protocol (tune on early days, report on later days).
+
+---
+
+## Production system
+The notebook proves the method; the production side runs it **day by day, as if the logs were arriving live**, starting from the model trained on days 1-8. Everything that persists (activity, memory of the past days, features, scores, alerts, emails sent, drift) lives in **SQL Server tables**, not in folders of files, so it can be queried, audited and backed up in one place.
+
+```
+replay.py (feeder) ──> landing folder ──> worker.py ──> SQL Server (IncidentsDB) ──> dashboard (Streamlit)
+  raw LANL events,       15-minute files      features + scores,        stage · mem · feat · ml        read-only login
+  in real time           + dayNN.done         drift, email alert   └──> email to the security team (SMTP)
+```
+
+| Piece | What it does |
+|---|---|
+| `intrusos/` | Production package: event cleaning, features with memory, both Isolation Forests, combination of scores, SQL access (pyodbc) |
+| `scripts/train.py` | Trains both models and saves a versioned folder `models/<date>_day<N>/` (model + `meta.json` with features, thresholds and training days) |
+| `scripts/replay.py` | **Feeder.** Replays the raw events of each day in time order as 15-minute batch files and writes `dayNN.done` when the day is complete. `--follow` plays one day after another, `--speed 1` is real time, `--speed 0` as fast as possible |
+| `scripts/worker.py` | **Worker.** When a day is complete it computes the features with the memory of previous days, scores users and source computers, and writes everything to SQL Server in one transaction. Then it computes drift and sends the email |
+| `scripts/notify.py` | HTML email with the day's summary, top 10 computers and top 10 users. Every attempt is logged in `ml.Notifications`; a day is never sent twice |
+| `scripts/drift.py` | Data drift per day and feature with the **PSI** against the training days (< 0.10 stable, 0.10-0.25 moderate, > 0.25 drift), saved in `ml.Drift` |
+| `dashboard/app.py` | Streamlit dashboard: daily metrics, computers in alert (already known vs new today), users in alert grouped by computer, alerts per day, data drift heatmap, search by user or computer, emails sent |
+| `api/main.py` | FastAPI scoring service (`/health`, `/model-info`, `/score`, `/score/file`), protected with an `X-API-Key` header and deployed to **Azure Container Apps** |
+| `sql/` | Database, schemas and tables, least-privilege logins, backup job and drift table (see below) |
+
+### Database (SQL Server 2022)
+| Schema | Content |
+|---|---|
+| `stage` | The day's activity, aggregated (`AccessDaily`, `UserDaily`) |
+| `mem` | The memory: which servers each user and computer has already used (`usp_AddDay` adds one day) |
+| `feat` | Features of every user-day and computer-day |
+| `ml` | `Runs`, `UserScores`, `ComputerScores`, the `Alerts` view, `Notifications` and `Drift` |
+
+| Script | Purpose |
+|---|---|
+| `01_create_database.sql`, `02_tables.sql` | Database, schemas, tables, views and procedures (`dbo.usp_DeleteFromDay` rolls back from a given day) |
+| `03_worker_user.sql` | Login for the worker: read and insert only, no delete |
+| `04_notifications.sql` | Email log |
+| `05_dashboard_user.sql` | Read-only login for the dashboard (`SELECT` on schema `ml` only) |
+| `06_backup_job.sql` | SQL Server Agent job **Daily backup**: compressed, checksummed full backup of every user database, one subfolder per database and one file per weekday (7-day rotation) |
+| `07_drift.sql` | Drift table |
+
+Passwords are never stored in the repository: the SQL scripts carry a placeholder, and the containers read them from a local `.env` file (see `.env.example`).
+
+### Run it with Docker Compose
+The whole live side (worker, feeder and dashboard) runs in Linux containers from one image (`Dockerfile.worker`: Python + Microsoft ODBC Driver 18). SQL Server runs in its own container on the same machine and is reached through `host.docker.internal`.
+
+```bash
+cp .env.example .env                 # fill in the SQL logins, SMTP account and recipients
+# once, in SSMS as admin: sql/01 ... sql/07 (put a password in 03 and 05, run, don't save)
+docker compose up -d --build         # worker + feeder + dashboard
+docker compose logs -f worker        # follow the processing
+docker compose run --rm worker scripts/drift.py --all    # one-off script
+```
+Dashboard: <http://localhost:8501>.
+
+> **Why Docker on Windows:** Smart App Control blocks the native libraries of scikit-learn on the development machine, so all scoring runs in Linux containers.
+
+### Next steps
+- Move SQL Server, the containers and the dashboard to a dedicated always-on server, with private access over Tailscale and a public HTTPS dashboard with sign-in.
+- Retrain from the SQL tables when drift persists over several working days, and export the memory to the API.
+- Move passwords from `.env` to a secret store (Windows Credential Manager or Azure Key Vault).
 
 ---
 

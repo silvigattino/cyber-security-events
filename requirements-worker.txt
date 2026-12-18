@@ -3,3 +3,4 @@
 -r requirements-api.txt
 pyodbc
 python-dotenv
+streamlit

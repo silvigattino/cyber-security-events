@@ -5,6 +5,7 @@
 !intrusos
 !api
 !scripts
+!dashboard
 !models
 !data/store
 **/__pycache__

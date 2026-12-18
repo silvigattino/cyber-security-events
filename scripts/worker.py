@@ -8,7 +8,8 @@ collector in a company). When day NN is the next one after the memory, it:
     4. in ONE transaction writes to SQL Server: the day's activity (stage), its features (feat),
        the scores (ml) and the new pairs for the memory (mem.usp_AddDay)
     5. deletes the day's files: from then on, the day lives only in the tables
-    6. emails the day's alerts (scripts/notify.py), logged in ml.Notifications
+    6. measures the data drift against the training days (scripts/drift.py), in ml.Drift
+    7. emails the day's alerts (scripts/notify.py), logged in ml.Notifications
 If anything fails, the transaction is rolled back and the files stay, so nothing is half done.
 
 Usage (from the project root):
@@ -30,6 +31,7 @@ from intrusos.db import connect
 from intrusos.detector import Detector
 from intrusos.ingest import aggregate_uds, clean_events, user_day_metrics
 from intrusos.sqlstore import SqlFeatureStore, _append, last_day_in_db
+from drift import drift_day
 from notify import notify_day
 
 INCOMING = DATA / "stream" / "incoming"
@@ -95,7 +97,9 @@ def process_day(day: int, folder: Path, conn, det: Detector, keep_files: bool = 
 
 def run_round(folder: Path, det: Detector, keep_files: bool, seen: dict) -> None:
     """One look at the folder: process every day that is ready, in order."""
-    with closing(connect()) as conn:                  # a fresh connection on every round
+    if not ready_days(folder):                        # nothing to do: don't even touch the database
+        return
+    with closing(connect()) as conn:                  # a fresh connection on every round with work
         last_day = last_day_in_db(conn)
         for day in ready_days(folder):
             if day <= last_day:
@@ -115,6 +119,7 @@ def run_round(folder: Path, det: Detector, keep_files: bool, seen: dict) -> None
                 f"{r['users']:,} users, {r['user_alerts']} user alerts, {r['computer_alerts']} computer "
                 f"alerts. Top computer: {r['top_computer']}")
             last_day = day
+            drift_day(conn, day)                      # step 12: data drift vs the training days
             notify_day(conn, day)                     # step 10: email the alerts (never stops the worker)
 
 

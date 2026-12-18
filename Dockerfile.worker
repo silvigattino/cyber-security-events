@@ -1,4 +1,4 @@
-# Step 9: container for the stream side (worker, replay, migration), talking to SQL Server.
+# Steps 9-11: container for the stream side (worker, replay, migration, notify) and the dashboard.
 # Runs in Linux, so Windows Smart App Control can't block the compiled libraries.
 # Build:  docker build -f Dockerfile.worker -t incidents-worker .
 # Run:    see guia_despliegue.md (mounts data/ and models/, reads the connection from .env)
@@ -6,7 +6,10 @@ FROM python:3.14-slim
 
 WORKDIR /app
 ENV PYTHONDONTWRITEBYTECODE=1 \
-    PYTHONUNBUFFERED=1
+    PYTHONUNBUFFERED=1 \
+    STREAMLIT_SERVER_HEADLESS=true \
+    STREAMLIT_BROWSER_GATHER_USAGE_STATS=false \
+    STREAMLIT_CLIENT_TOOLBAR_MODE=viewer
 
 # 1) Microsoft ODBC Driver 18 for SQL Server (what pyodbc uses to talk to SQL Server).
 #    libgssapi-krb5-2 is listed by hand: the driver needs it, and it disappears when curl is removed.
@@ -27,7 +30,12 @@ RUN pip install --no-cache-dir -r requirements-worker.txt
 #    so the worker sees the files replay writes and the model in models/latest.txt.
 COPY intrusos/ intrusos/
 COPY scripts/ scripts/
+COPY dashboard/ dashboard/
 
-# "python" + a script: worker by default, or replay / migrate_to_sql if given
+# Dashboard port (only used when the container runs the dashboard, see guia_despliegue.md)
+EXPOSE 8501
+
+# "python" + a script: worker by default, or replay / migrate_to_sql / notify if given.
+# Dashboard: python -m streamlit run dashboard/app.py --server.port 8501 --server.address 0.0.0.0
 ENTRYPOINT ["python"]
 CMD ["scripts/worker.py"]

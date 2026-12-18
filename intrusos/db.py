@@ -12,16 +12,19 @@ from dotenv import load_dotenv
 from .config import ROOT
 
 
-def connect():
-    """Open a connection to IncidentsDB. Changes are saved only with conn.commit()."""
+def connect(user_var: str = "DB_USER", password_var: str = "DB_PASSWORD"):
+    """Open a connection to IncidentsDB. Changes are saved only with conn.commit().
+
+    The worker uses DB_USER / DB_PASSWORD (read + insert); the dashboard passes
+    DASHBOARD_USER / DASHBOARD_PASSWORD (read only)."""
     import pyodbc
     load_dotenv(ROOT / ".env")
     return pyodbc.connect(
         "DRIVER={ODBC Driver 18 for SQL Server};"
         f"SERVER={os.getenv('DB_SERVER', 'localhost,1433')};"
         f"DATABASE={os.getenv('DB_NAME', 'IncidentsDB')};"
-        f"UID={os.environ['DB_USER']};"
-        f"PWD={os.environ['DB_PASSWORD']};"
+        f"UID={os.environ[user_var]};"
+        f"PWD={os.environ[password_var]};"
         "TrustServerCertificate=yes;",
         timeout=10,
     )

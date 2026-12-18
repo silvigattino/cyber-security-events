@@ -11,7 +11,8 @@ The worker calls notify_day() right after saving a day. It can also be run by ha
 
 Settings come from .env (never from the code):
     SMTP_USER=...@gmail.com   SMTP_PASSWORD=<Google app password>   ALERT_TO=a@x.com,b@y.com
-    optional: SMTP_HOST (smtp.gmail.com), SMTP_PORT (587), ALERT_FROM (= SMTP_USER), ALERT_TOP (10)
+    optional: SMTP_HOST (smtp.gmail.com), SMTP_PORT (587), ALERT_FROM (= SMTP_USER), ALERT_TOP (10),
+              DASHBOARD_URL (link at the end of the email)
 If SMTP_USER is not set, notifications are simply skipped (the detection keeps working).
 """
 import argparse
@@ -82,6 +83,25 @@ def build_email(conn, day: int, cfg: dict) -> tuple[EmailMessage, dict]:
     users = pd.DataFrame({"#": users["rank_in_day"], "User": users["entity"],      # (their score is the
                           "Flagged via computer": users["via_computer"].fillna("-")})  # computer's: not shown)
     n_u, n_c = int(run["user_alerts"]), int(run["computer_alerts"])
+    try:                                          # drift line (step 12); skipped if there is no drift yet
+        dr = read_sql(conn, "SELECT entity, feature, psi FROM ml.Drift WHERE day = ? AND status = 'drift' "
+                            "ORDER BY psi DESC", (day,))
+        n_dr = len(read_sql(conn, "SELECT feature FROM ml.Drift WHERE day = ?", (day,)))
+    except Exception:
+        dr, n_dr = pd.DataFrame(), 0
+    if not n_dr:
+        drift_line = ""
+    elif dr.empty:
+        drift_line = "Data drift: none, the day looks like the training days."
+    else:
+        names = ", ".join(f"{f} ({e})" for e, f in zip(dr["entity"], dr["feature"]))
+        drift_line = (f"Data drift on {len(dr)} of {n_dr} features: {names}. "
+                      f"If it lasts several days, consider retraining the model.")
+
+    url = os.getenv("DASHBOARD_URL", "").strip()       # optional: link to the dashboard
+    footer = f"Full list in the dashboard: {url}" if url else "Full list: database IncidentsDB, view ml.Alerts."
+    footer_html = (f"Full list in the <a href='{html.escape(url)}'>dashboard</a>." if url
+                   else html.escape(footer))
 
     msg = EmailMessage()
     msg["Subject"] = f"[Intrusion detection] Day {day}: {n_c} computer alerts, {n_u} user alerts"
@@ -90,15 +110,16 @@ def build_email(conn, day: int, cfg: dict) -> tuple[EmailMessage, dict]:
     summary = (f"Day {day} was processed with model {run['model_version']}: "
                f"{int(run['access_attempts']):,} access attempts, {int(run['users']):,} users, "
                f"{int(run['computers']):,} source computers.")
-    text = [summary, "", f"Top {len(comp)} of {n_c} computer alerts:", comp.to_string(index=False), "",
+    text = [summary] + ([drift_line] if drift_line else []) + ["", f"Top {len(comp)} of {n_c} computer alerts:", comp.to_string(index=False), "",
             f"Top {len(users)} of {n_u} user alerts:", users.to_string(index=False), "",
-            "Full list: database IncidentsDB, view ml.Alerts."]
+            footer]
     msg.set_content("\n".join(text))
     msg.add_alternative(
         f"<div style='font-family:Arial;font-size:14px'><p>{html.escape(summary)}</p>"
+        + (f"<p>{html.escape(drift_line)}</p>" if drift_line else "") +
         f"<h3>Computers: top {len(comp)} of {n_c} alerts</h3>{_table(comp)}"
         f"<h3>Users: top {len(users)} of {n_u} alerts</h3>{_table(users)}"
-        "<p style='color:#666;font-size:12px'>Full list: database IncidentsDB, view ml.Alerts.</p></div>",
+        f"<p style='color:#666;font-size:12px'>{footer_html}</p></div>",
         subtype="html")
     return msg, {"user_alerts": n_u, "computer_alerts": n_c}
 
