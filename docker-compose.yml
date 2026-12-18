@@ -1,0 +1,51 @@
+# Step 13: the whole live-detection side with one command.
+#   docker compose up -d --build        build the image and start the three services
+#   docker compose logs -f worker       follow a service's log
+#   docker compose run --rm worker scripts/drift.py --all     run a one-off script
+#   docker compose down                 stop and remove them (the data stays in SQL Server)
+#
+# SQL Server is NOT here yet: it is the existing "sqlserver" container on this PC, reached through
+# host.docker.internal. On the future server it can join this file with its volume.
+# Passwords and settings come from .env (never committed); see .env.example.
+
+name: intrusos                               # group name in Docker Desktop (default: the folder name)
+
+x-common: &common
+  image: incidents-worker                    # one image for the three (built by "worker")
+  env_file: .env
+  environment:
+    DB_SERVER: host.docker.internal,1433     # from inside a container, "this PC"
+  extra_hosts:
+    - "host.docker.internal:host-gateway"    # needed on Linux; Docker Desktop already has it
+  restart: unless-stopped
+
+services:
+  worker:                                    # processes each complete day: SQL, drift, email
+    <<: *common
+    build:
+      context: .
+      dockerfile: Dockerfile.worker
+    container_name: incidents-worker
+    volumes:
+      - ./data:/app/data
+      - ./models:/app/models
+    command: ["scripts/worker.py"]
+
+  feeder:                                    # simulates the log collector: one day of logs per real day
+    <<: *common
+    container_name: incidents-feeder
+    volumes:
+      - ./data:/app/data
+    command: ["scripts/replay.py", "--source", "data/auth_users.parquet",
+              "--follow", "--to-day", "58", "--speed", "1"]
+    depends_on: [worker]
+
+  dashboard:                                 # http://localhost:8501 (read-only login)
+    <<: *common
+    container_name: incidents-dashboard
+    volumes:
+      - ./models:/app/models
+    ports:
+      - "8501:8501"
+    command: ["-m", "streamlit", "run", "dashboard/app.py",
+              "--server.port", "8501", "--server.address", "0.0.0.0"]

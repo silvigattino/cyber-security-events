@@ -1,0 +1,11 @@
+# Send Docker only what the images need (everything else is ignored, .env included)
+*
+!requirements-api.txt
+!requirements-worker.txt
+!intrusos
+!api
+!scripts
+!dashboard
+!models
+!data/store
+**/__pycache__

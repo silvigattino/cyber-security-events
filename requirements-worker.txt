@@ -1,0 +1,6 @@
+# Libraries the worker container needs (Linux, so Windows Smart App Control does not apply).
+# Same pinned versions as the API: the model must be loaded with the version that trained it.
+-r requirements-api.txt
+pyodbc
+python-dotenv
+streamlit

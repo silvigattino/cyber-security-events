@@ -1,0 +1,12 @@
+pandas
+pyarrow
+duckdb
+scikit-learn
+joblib
+pytest
+fastapi
+uvicorn
+python-multipart
+httpx
+pyodbc
+python-dotenv

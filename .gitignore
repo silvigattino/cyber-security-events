@@ -28,3 +28,9 @@ desktop.ini
 
 # Personal notes (not published)
 notas_proyecto.md
+
+# Trained model artifacts
+models/
+!samples/*.csv.gz
+!samples/*.csv.gz
+guia_despliegue.md

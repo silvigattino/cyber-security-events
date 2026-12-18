@@ -1,0 +1,11 @@
+# Libraries the API container needs (no tests, no notebook).
+# scikit-learn and joblib are pinned to the versions that trained the model:
+# a model saved with one version must be loaded with the same one.
+scikit-learn==1.10.0
+joblib==1.6.0
+pandas==3.1.2
+pyarrow==26.0.1
+duckdb==2.0.1
+fastapi
+uvicorn
+python-multipart
