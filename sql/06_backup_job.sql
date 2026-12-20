@@ -17,7 +17,8 @@ CREATE OR ALTER PROCEDURE dbo.usp_BackupAllDatabases
 AS
 BEGIN
     SET NOCOUNT ON;
-    DECLARE @name SYSNAME, @file NVARCHAR(400), @failed NVARCHAR(MAX) = N'';
+    DECLARE @name SYSNAME, @file NVARCHAR(4000), @failed NVARCHAR(MAX) = N'';
+    DECLARE @dir NVARCHAR(4000);   -- xp_create_subdir on Windows rejects shorter types ("Invalid Parameter")
     DECLARE @weekday NVARCHAR(3) = FORMAT(GETDATE(), 'ddd', 'en-US');   -- Mon, Tue, ...
 
     DECLARE dbs CURSOR LOCAL FAST_FORWARD FOR
@@ -29,10 +30,15 @@ BEGIN
     FETCH NEXT FROM dbs INTO @name;
     WHILE @@FETCH_STATUS = 0
     BEGIN
-        SET @file = @folder + @name + N'\' + @name + N'_' + @weekday + N'.bak';
+        SET @dir  = @folder + @name;
+        SET @file = @dir + N'\' + @name + N'_' + @weekday + N'.bak';
+        BEGIN TRY                             -- one folder per database (no error if it exists);
+            EXEC master.sys.xp_create_subdir @dir;   -- if it fails, the backup below still runs
+        END TRY
+        BEGIN CATCH
+            PRINT CONCAT(N'Warning: could not create ', @dir, N' (', ERROR_MESSAGE(), N')');
+        END CATCH;
         BEGIN TRY
-            DECLARE @dir NVARCHAR(400) = @folder + @name;
-            EXEC master.dbo.xp_create_subdir @dir;   -- one folder per database (no error if it exists)
             BACKUP DATABASE @name TO DISK = @file WITH INIT, COMPRESSION, CHECKSUM, STATS = 50;
             PRINT CONCAT(N'OK: ', @name, N' -> ', @file);
         END TRY
