@@ -10,6 +10,8 @@ collector in a company). When day NN is the next one after the memory, it:
     5. deletes the day's files: from then on, the day lives only in the tables
     6. measures the data drift against the training days (scripts/drift.py), in ml.Drift
     7. emails the day's alerts (scripts/notify.py), logged in ml.Notifications
+While a day is still arriving, every new 15-minute file is logged in stage.IngestLog (how many
+access attempts, users and source computers), so SQL and the dashboard show the day in progress.
 If anything fails, the transaction is rolled back and the files stay, so nothing is half done.
 
 Usage (from the project root):
@@ -36,6 +38,7 @@ from notify import notify_day
 
 INCOMING = DATA / "stream" / "incoming"
 DONE = re.compile(r"day(\d+)\.done$")
+BATCH = re.compile(r"day(\d+)_(\d{4})\.csv\.gz$")
 
 
 def log(msg: str) -> None:
@@ -44,6 +47,38 @@ def log(msg: str) -> None:
 
 def ready_days(folder: Path) -> list[int]:
     return sorted(int(m.group(1)) for p in folder.glob("day*.done") if (m := DONE.match(p.name)))
+
+
+def log_batches(folder: Path, state: dict) -> None:
+    """Step 16: log every new batch file in stage.IngestLog as soon as it lands.
+    Only a summary per file (the day is scored once, when it is complete). Never stops the worker."""
+    files = [(int(m.group(1)), m.group(2), p) for p in sorted(folder.glob("day*_*.csv.gz"))
+             if (m := BATCH.match(p.name))]
+    new = [f for f in files if (f[0], f[1]) not in state["logged"]]
+    if not new:                                       # nothing new: don't even touch the database
+        return
+    try:
+        with closing(connect()) as conn:
+            if not state["loaded"]:                   # after a restart: what was already logged
+                rows = conn.cursor().execute("SELECT day, batch FROM stage.IngestLog WHERE day >= ?",
+                                             min(f[0] for f in new)).fetchall()
+                state["logged"].update((int(d), str(b)) for d, b in rows)
+                state["loaded"] = True
+                new = [f for f in new if (f[0], f[1]) not in state["logged"]]
+            out = []
+            for day, batch, path in new:
+                ev = clean_events(pd.read_csv(path))
+                out.append({"day": day, "batch": batch, "access_attempts": len(ev),
+                            "users": int(ev["user"].nunique()), "src_computers": int(ev["src_comp"].nunique())})
+            if out:
+                _append(conn, pd.DataFrame(out), "stage.IngestLog")
+                conn.commit()
+                state["logged"].update((r["day"], r["batch"]) for r in out)
+        state["error"] = None
+    except Exception as e:                            # e.g. sql/09 not run yet: say it once, keep going
+        if str(e) != state["error"]:
+            state["error"] = str(e)
+            log(f"Arrival log skipped (the day is still processed when complete): {e}")
 
 
 def write_results(conn, day: int, det: Detector, users: pd.DataFrame, computers: pd.DataFrame,
@@ -136,11 +171,13 @@ def main():
     det = Detector.latest()
     log(f"Worker started. Model {det.meta['version']}, watching {folder}")
     seen = {}
+    arrivals = {"logged": set(), "loaded": False, "error": None}
     while True:
         # A nightly retrain writes a new models/latest.txt: pick it up without restarting
         if (MODELS / "latest.txt").read_text().strip() != det.meta["version"]:
             det = Detector.latest()
             log(f"New model loaded: {det.meta['version']}")
+        log_batches(folder, arrivals)                 # step 16: the day in progress
         run_round(folder, det, args.keep_files, seen)
         if args.once:
             break

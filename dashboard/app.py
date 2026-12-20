@@ -1,6 +1,6 @@
 """Step 11: dashboard for the security analyst. Read only, straight from SQL Server.
 
-Shows, for the day chosen: the day's numbers, the source computers in alert, the users in alert
+Shows the day in progress (batches already received, stage.IngestLog) and, for the day chosen: the day's numbers, the source computers in alert, the users in alert
 grouped by the computer they came through, the alerts day by day, the history of any user or
 computer, and the alert emails sent.
 
@@ -43,6 +43,41 @@ except Exception as e:                                    # SQL Server down, wro
     st.stop()
 
 st.title("🛡️ Intrusion detection: daily alerts")
+
+# ---- Day in progress (step 16): batches already received of the day not scored yet ------------
+try:
+    arriving = query("SELECT day, batch, access_attempts, users, src_computers FROM stage.IngestLog "
+                     "WHERE day = (SELECT MAX(day) FROM stage.IngestLog) AND day > "
+                     "(SELECT COALESCE(MAX(day), 0) FROM ml.Runs) ORDER BY batch")
+except Exception:                                          # stage.IngestLog not created yet (sql/09)
+    arriving = pd.DataFrame()
+if not arriving.empty:
+    live_day, n = int(arriving["day"].iloc[0]), len(arriving)
+    st.subheader(f"Day {live_day} in progress")
+    st.caption("Logs arrive in 15-minute batches. The day is scored, and the email sent, when all 96 "
+               "batches are in. Until then these are only arrival counts, not alerts.")
+    st.progress(min(n / 96, 1.0), text=f"{n} of 96 batches received · last one {arriving['batch'].iloc[-1][:2]}:"
+                                       f"{arriving['batch'].iloc[-1][2:]}")
+    a1, a2 = st.columns(2)
+    a1.metric("Access attempts so far", f"{int(arriving['access_attempts'].sum()):,}")
+    a2.metric("Batches received", f"{n} / 96")
+    hourly = (arriving.assign(hour=arriving["batch"].str[:2].astype(int))
+              .groupby("hour", as_index=False)["access_attempts"].sum())
+    hourly["access_attempts"] = hourly["access_attempts"].astype(int)
+    live = (
+        alt.Chart(hourly)
+        .mark_bar(color=COMPUTERS, cornerRadiusEnd=4, stroke="white", strokeWidth=2)
+        .encode(
+            x=alt.X("hour:O", title="Hour of the simulated day", scale=alt.Scale(domain=list(range(24))),
+                    axis=alt.Axis(labelAngle=0)),
+            y=alt.Y("access_attempts:Q", title="Access attempts", axis=alt.Axis(format="~s")),
+            tooltip=[alt.Tooltip("hour:O", title="Hour"),
+                     alt.Tooltip("access_attempts:Q", title="Access attempts", format=",")],
+        )
+        .properties(height=200)
+    )
+    st.altair_chart(live, use_container_width=True)
+
 if runs.empty:
     st.info("No day processed yet. The worker writes here when a day is complete.")
     st.stop()
