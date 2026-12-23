@@ -31,6 +31,7 @@ from dotenv import load_dotenv
 
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 from intrusos.config import DATA, ROOT
+from intrusos import secrets
 from intrusos.db import connect, insert_df, read_sql
 
 
@@ -40,6 +41,7 @@ def log(msg: str) -> None:
 
 def settings() -> dict:
     load_dotenv(ROOT / ".env")
+    secrets.load()                                   # step 18: SMTP_PASSWORD from Key Vault, if configured
     user = os.getenv("SMTP_USER", "").strip()
     return {
         "host": os.getenv("SMTP_HOST", "smtp.gmail.com"),
@@ -103,6 +105,7 @@ def build_email(conn, day: int, cfg: dict) -> tuple[EmailMessage, dict]:
     footer_html = (f"Full list in the <a href='{html.escape(url)}'>dashboard</a>." if url
                    else html.escape(footer))
 
+    cert_line = secrets.cert_warning()                 # step 18: Key Vault certificate about to expire
     msg = EmailMessage()
     msg["Subject"] = f"[Intrusion detection] Day {day}: {n_c} computer alerts, {n_u} user alerts"
     msg["From"] = cfg["sender"]
@@ -110,12 +113,15 @@ def build_email(conn, day: int, cfg: dict) -> tuple[EmailMessage, dict]:
     summary = (f"Day {day} was processed with model {run['model_version']}: "
                f"{int(run['access_attempts']):,} access attempts, {int(run['users']):,} users, "
                f"{int(run['computers']):,} source computers.")
-    text = [summary] + ([drift_line] if drift_line else []) + ["", f"Top {len(comp)} of {n_c} computer alerts:", comp.to_string(index=False), "",
+    text = ([f"WARNING: {cert_line}", ""] if cert_line else []) + [summary] + ([drift_line] if drift_line else []) + ["", f"Top {len(comp)} of {n_c} computer alerts:", comp.to_string(index=False), "",
             f"Top {len(users)} of {n_u} user alerts:", users.to_string(index=False), "",
             footer]
     msg.set_content("\n".join(text))
     msg.add_alternative(
-        f"<div style='font-family:Arial;font-size:14px'><p>{html.escape(summary)}</p>"
+        f"<div style='font-family:Arial;font-size:14px'>"
+        + (f"<p style='background:#fff4ce;border-left:4px solid #c19c00;padding:8px 12px'>"
+           f"⚠️ {html.escape(cert_line)}</p>" if cert_line else "") +
+        f"<p>{html.escape(summary)}</p>"
         + (f"<p>{html.escape(drift_line)}</p>" if drift_line else "") +
         f"<h3>Computers: top {len(comp)} of {n_c} alerts</h3>{_table(comp)}"
         f"<h3>Users: top {len(users)} of {n_u} alerts</h3>{_table(users)}"

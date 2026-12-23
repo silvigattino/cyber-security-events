@@ -3,4 +3,6 @@
 -r requirements-api.txt
 pyodbc
 python-dotenv
+azure-identity            # step 18: passwords from Azure Key Vault
+azure-keyvault-secrets
 streamlit

@@ -6,7 +6,7 @@
 #
 # SQL Server is NOT here yet: it is the existing "sqlserver" container on this PC, reached through
 # host.docker.internal. On the future server it can join this file with its volume.
-# Passwords and settings come from .env (never committed); see .env.example.
+# Settings come from .env (never committed); passwords from Azure Key Vault (step 18), see .env.example.
 
 name: intrusos                               # group name in Docker Desktop (default: the folder name)
 
@@ -29,6 +29,7 @@ services:
     volumes:
       - ./data:/app/data
       - ./models:/app/models
+      - ./secrets:/app/secrets:ro            # Key Vault certificate (step 18), read only
     command: ["scripts/worker.py"]
 
   feeder:                                    # simulates the log collector: one day of logs per real day
@@ -45,7 +46,24 @@ services:
     container_name: incidents-dashboard
     volumes:
       - ./models:/app/models
+      - ./secrets:/app/secrets:ro            # Key Vault certificate (step 18), read only
     ports:
       - "8501:8501"
     command: ["-m", "streamlit", "run", "dashboard/app.py",
               "--server.port", "8501", "--server.address", "0.0.0.0"]
+
+  tailscale:                                 # step 17: https://anomalies.<tailnet>.ts.net -> dashboard (Funnel)
+    image: tailscale/tailscale:stable        # its own machine in the tailnet, named after the project
+    container_name: incidents-tailscale
+    hostname: anomalies
+    environment:
+      TS_HOSTNAME: anomalies
+      TS_AUTHKEY: ${TS_AUTHKEY:-}            # only for the first start; then the state below is enough
+      TS_STATE_DIR: /var/lib/tailscale
+      TS_SERVE_CONFIG: /config/serve.json    # https on 443, open to the internet, proxied to the dashboard
+      TS_USERSPACE: "true"                   # no network driver needed (Docker Desktop on Windows)
+    volumes:
+      - ./tailscale/state:/var/lib/tailscale  # the machine's key: never committed (.gitignore)
+      - ./tailscale/serve.json:/config/serve.json:ro
+    depends_on: [dashboard]
+    restart: unless-stopped

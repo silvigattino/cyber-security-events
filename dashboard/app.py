@@ -20,7 +20,7 @@ import pandas as pd
 import streamlit as st
 
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
-from intrusos import db
+from intrusos import db, secrets
 from dashboard.auth import require_login
 
 st.set_page_config(page_title="Intrusion detection", page_icon="🛡️", layout="wide")
@@ -46,6 +46,8 @@ except Exception as e:                                    # SQL Server down, wro
     st.stop()
 
 st.title("🛡️ Intrusion detection: daily alerts")
+if (cert_line := secrets.cert_warning()):                 # step 18: Key Vault certificate about to expire
+    st.warning(cert_line, icon="⚠️")
 
 # ---- Day in progress (step 16): batches already received of the day not scored yet ------------
 try:

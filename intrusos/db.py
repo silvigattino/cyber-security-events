@@ -9,6 +9,7 @@ import os
 import pandas as pd
 from dotenv import load_dotenv
 
+from . import secrets
 from .config import ROOT
 
 
@@ -19,6 +20,7 @@ def connect(user_var: str = "DB_USER", password_var: str = "DB_PASSWORD"):
     DASHBOARD_USER / DASHBOARD_PASSWORD (read only)."""
     import pyodbc
     load_dotenv(ROOT / ".env")
+    secrets.load()                           # step 18: passwords from Azure Key Vault, if configured
     return pyodbc.connect(
         "DRIVER={ODBC Driver 18 for SQL Server};"
         f"SERVER={os.getenv('DB_SERVER', 'localhost,1433')};"

@@ -18,6 +18,9 @@ env/
 # Environment and secrets
 .env
 *.env
+secrets/
+*.pem
+tailscale/state/
 
 # OS and editors
 .DS_Store
