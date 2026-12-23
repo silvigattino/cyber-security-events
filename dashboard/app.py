@@ -22,8 +22,9 @@ import streamlit as st
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 from intrusos import db, secrets
 from dashboard.auth import require_login
+from dashboard.brand import ICON, title
 
-st.set_page_config(page_title="Intrusion detection", page_icon="🛡️", layout="wide")
+st.set_page_config(page_title="Intrusion detection", page_icon=str(ICON), layout="wide")
 require_login()                                            # step 17: nothing below runs without signing in
 
 # Categorical slots 1 and 2 (blue, orange) of the validated palette: CVD-safe as a pair
@@ -45,7 +46,7 @@ except Exception as e:                                    # SQL Server down, wro
     st.error(f"Cannot connect to the database: {e}")
     st.stop()
 
-st.title("🛡️ Intrusion detection: daily alerts")
+title("Intrusion detection: daily alerts")
 if (cert_line := secrets.cert_warning()):                 # step 18: Key Vault certificate about to expire
     st.warning(cert_line, icon="⚠️")
 

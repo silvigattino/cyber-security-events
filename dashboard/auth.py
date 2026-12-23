@@ -11,6 +11,7 @@ from contextlib import closing
 
 import streamlit as st
 
+from dashboard.brand import title
 from intrusos import db, passwords
 
 
@@ -128,7 +129,7 @@ def require_login() -> str:
 
     _, middle, _ = st.columns([1, 1.4, 1])
     with middle:
-        st.title("🛡️ Intrusion detection")
+        title("Intrusion detection")
         with st.form("sign_in"):
             username = st.text_input("User", max_chars=50)
             password = st.text_input("Password", type="password")
