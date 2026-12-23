@@ -5,6 +5,8 @@ written to .env). Only the scrypt hash goes to SQL.
 
 On the server (the dashboard container already has everything it needs):
     docker compose run --rm dashboard scripts/dashboard_user.py add silvi       create, or new password
+    docker compose run --rm dashboard scripts/dashboard_user.py add juan --temporary
+                                    temporary password: the dashboard asks for a new one at the first sign-in
     docker compose run --rm dashboard scripts/dashboard_user.py list            users, no hashes
     docker compose run --rm dashboard scripts/dashboard_user.py unlock silvi    clear a 15-minute lock
     docker compose run --rm dashboard scripts/dashboard_user.py disable silvi   stop a user signing in
@@ -49,6 +51,8 @@ def main() -> None:
     ap = argparse.ArgumentParser(description="Manage dashboard users")
     ap.add_argument("action", choices=["add", "list", "unlock", "disable"])
     ap.add_argument("username", nargs="?")
+    ap.add_argument("--temporary", action="store_true",
+                    help="with add: the user must choose a new password at the first sign-in")
     args = ap.parse_args()
     if args.action != "list" and not args.username:
         ap.error(f"{args.action} needs a username")
@@ -57,8 +61,9 @@ def main() -> None:
         password_hash = passwords.hash_password(ask_new_password()) if args.action == "add" else None
         cur = conn.cursor()
         if args.action == "add":
-            cur.execute("EXEC app.usp_SetDashboardUser ?, ?", args.username, password_hash)
-            print(f"User '{args.username}' saved (password changed, unlocked, active).")
+            cur.execute("EXEC app.usp_SetDashboardUser ?, ?, ?", args.username, password_hash, int(args.temporary))
+            print(f"User '{args.username}' saved (password changed, unlocked, active"
+                  + (", must change it at the first sign-in)." if args.temporary else ")."))
         elif args.action == "unlock":
             cur.execute("UPDATE app.DashboardUsers SET failed_count = 0, locked_until = NULL WHERE username = ?",
                         args.username)
@@ -67,7 +72,7 @@ def main() -> None:
             cur.execute("UPDATE app.DashboardUsers SET is_active = 0 WHERE username = ?", args.username)
             print("Disabled (run 'add' to enable it again with a new password)." if cur.rowcount else "No such user.")
         else:
-            users = db.read_sql(conn, "SELECT username, is_active, failed_count, locked_until, last_login_at "
+            users = db.read_sql(conn, "SELECT username, is_active, must_change_password, failed_count, locked_until, last_login_at "
                                       "FROM app.DashboardUsers ORDER BY username")
             print(users.to_string(index=False) if not users.empty else "No users yet.")
         conn.commit()
