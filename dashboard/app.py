@@ -6,6 +6,7 @@ computer, and the alert emails sent.
 
 It connects with the read-only login DASHBOARD_USER / DASHBOARD_PASSWORD from .env
 (sql/05_dashboard_user.sql): it can look, never change anything.
+People sign in first (step 17, dashboard/auth.py): users and password hashes in app.DashboardUsers.
 
 Run (from the project root):   streamlit run dashboard/app.py     ->  http://localhost:8501
 In Docker: see guia_despliegue.md.
@@ -20,8 +21,10 @@ import streamlit as st
 
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 from intrusos import db
+from dashboard.auth import require_login
 
 st.set_page_config(page_title="Intrusion detection", page_icon="🛡️", layout="wide")
+require_login()                                            # step 17: nothing below runs without signing in
 
 # Categorical slots 1 and 2 (blue, orange) of the validated palette: CVD-safe as a pair
 KNOWN, NEW = "#257de0", "#f47230"
